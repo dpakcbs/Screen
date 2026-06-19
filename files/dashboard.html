@@ -1,0 +1,1341 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Ledger — investment evaluation</title>
+<style>
+  :root {
+    --paper:#FAFAF7; --surface:#FFFFFF;
+    --ink:#1A1A17; --muted:#6B6B63; --faint:#9A9A90;
+    --rule:#E6E5DE; --accent:#2A45D4; --up:#1E7A4D; --down:#BC3B2E; --amber:#C98A12;
+    --mono: ui-monospace,"JetBrains Mono","SF Mono","IBM Plex Mono",Menlo,Consolas,monospace;
+    --sans: ui-sans-serif,-apple-system,"Inter","Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    --s4:4px; --s8:8px; --s12:12px; --s16:16px; --s24:24px; --s32:32px; --s48:48px;
+  }
+  * { box-sizing:border-box; }
+  html,body { margin:0; }
+  body {
+    background:var(--paper); color:var(--ink); font-family:var(--mono);
+    font-size:15px; line-height:1.5; -webkit-font-smoothing:antialiased;
+    font-variant-numeric:tabular-nums;
+  }
+  .num { font-variant-numeric:tabular-nums; }
+  a { color:var(--accent); text-decoration:none; }
+  button { font-family:inherit; color:inherit; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+
+  /* ── masthead ─────────────────────────────────────────── */
+  .masthead {
+    display:flex; align-items:center; justify-content:space-between; gap:var(--s16);
+    padding:var(--s16) var(--s24); border-bottom:1px solid var(--rule);
+    position:sticky; top:0; background:var(--paper); z-index:5;
+  }
+  .brand { font-size:18px; font-weight:600; letter-spacing:0.04em; }
+  .cursor { color:var(--amber); font-weight:600; animation:blink 1.06s step-end infinite; }
+  @keyframes blink { 50% { opacity:0; } }
+  .mast-right { display:flex; align-items:center; gap:var(--s16); }
+  .add {
+    display:flex; align-items:center; gap:var(--s8);
+    border:1px solid var(--rule); border-radius:4px; background:var(--surface);
+    padding:6px 10px; cursor:pointer; font-size:13px; color:var(--muted);
+    transition:border-color .12s ease;
+  }
+  .add:hover { border-color:var(--accent); color:var(--ink); }
+  .add input {
+    border:0; background:transparent; font-family:var(--mono); font-size:13px;
+    width:0; padding:0; color:var(--ink); text-transform:uppercase; letter-spacing:0.06em;
+    transition:width .15s ease; outline:none;
+  }
+  .add.open input { width:88px; }
+  .health-mini { font-size:12px; color:var(--muted); white-space:nowrap; }
+  .health-mini b { color:var(--up); font-weight:500; }
+  .date { font-size:12px; color:var(--faint); white-space:nowrap; }
+
+  /* ── layout ───────────────────────────────────────────── */
+  .layout { display:grid; grid-template-columns:236px 1fr; min-height:calc(100vh - 57px); }
+  .rail { border-right:1px solid var(--rule); padding:var(--s24) var(--s16); }
+  .main { padding:var(--s32) var(--s48); max-width:920px; }
+
+  .rail-head {
+    font-size:11px; letter-spacing:0.08em; text-transform:uppercase; color:var(--faint);
+    margin:0 0 var(--s12) 0;
+  }
+  .rail-section + .rail-section { margin-top:var(--s32); }
+
+  /* watchlist */
+  .wl { display:flex; flex-direction:column; }
+  .wl-row {
+    display:grid; grid-template-columns:1fr auto; align-items:center; gap:var(--s4) var(--s8);
+    border:0; border-left:2px solid transparent; background:transparent; text-align:left;
+    padding:8px 10px 8px 8px; cursor:pointer; border-radius:0 4px 4px 0;
+    transition:background .12s ease;
+  }
+  .wl-row:hover { background:#F2F1EB; }
+  .wl-row[aria-current="true"] { background:var(--surface); border-left-color:var(--accent); }
+  .wl-tkr { font-weight:500; font-size:14px; letter-spacing:0.02em; }
+  .wl-delta { font-size:12px; text-align:right; }
+  .wl-spark { grid-column:1 / -1; height:18px; margin-top:2px; }
+
+  .add-row {
+    margin-top:var(--s8); border:1px dashed var(--rule); border-radius:4px; background:transparent;
+    width:100%; padding:8px; cursor:pointer; font-size:12px; color:var(--muted);
+    transition:border-color .12s ease, color .12s ease;
+  }
+  .add-row:hover { border-color:var(--accent); color:var(--ink); }
+
+  /* connectors */
+  .conn-row { display:flex; align-items:center; gap:var(--s8); font-size:12px; padding:3px 0; color:var(--muted); }
+  .dot { width:8px; height:8px; border-radius:50%; flex:none; }
+  .dot.live { background:var(--up); }
+  .dot.needs { background:var(--amber); }
+  .dot.none { background:transparent; border:1px solid var(--faint); }
+
+  /* ── focus panel ──────────────────────────────────────── */
+  .focus { animation:rise .14s ease-out; }
+  @keyframes rise { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
+  .focus-head { display:flex; align-items:baseline; gap:var(--s12); flex-wrap:wrap; }
+  .tkr-big { font-size:24px; font-weight:600; letter-spacing:0.02em; }
+  .co-name { font-family:var(--sans); font-size:17px; color:var(--ink); }
+  .co-meta { font-size:12px; color:var(--muted); letter-spacing:0.04em; text-transform:uppercase; margin-top:2px; }
+
+  .price-block {
+    margin:var(--s24) 0 var(--s32) 0; padding:var(--s16) 0;
+    border-top:1px solid var(--rule); border-bottom:1px solid var(--rule);
+    display:flex; align-items:flex-end; gap:var(--s16);
+  }
+  .price { font-size:44px; font-weight:600; line-height:1; letter-spacing:-0.01em; }
+  .price-delta { font-size:16px; padding-bottom:4px; }
+
+  .delta.up { color:var(--up); } .delta.down { color:var(--down); }
+
+  .section { margin-top:var(--s32); }
+  .section-head { display:flex; align-items:baseline; justify-content:space-between; gap:var(--s16);
+    border-bottom:1px solid var(--rule); padding-bottom:var(--s8); margin-bottom:var(--s16); }
+  .section-title { font-size:11px; letter-spacing:0.08em; text-transform:uppercase; color:var(--ink); font-weight:500; }
+  .stamp { font-size:11px; letter-spacing:0.04em; color:var(--faint); white-space:nowrap; }
+  .stamp em { font-style:normal; color:var(--amber); }
+
+  /* metrics grid */
+  .metrics { display:grid; grid-template-columns:repeat(4,1fr); gap:1px; background:var(--rule);
+    border:1px solid var(--rule); }
+  .metric { background:var(--surface); padding:var(--s12) var(--s16); }
+  .metric-label { font-size:11px; letter-spacing:0.06em; text-transform:uppercase; color:var(--muted); }
+  .metric-val { font-size:28px; font-weight:500; line-height:1.15; margin-top:2px; }
+  .metric-ctx { font-size:12px; color:var(--faint); margin-top:2px; }
+
+  /* fundamentals */
+  .fund { display:grid; grid-template-columns:repeat(3,1fr); gap:var(--s24); }
+  .fund-label { font-size:11px; letter-spacing:0.06em; text-transform:uppercase; color:var(--muted); }
+  .fund-chart { height:42px; margin:var(--s8) 0 6px 0; }
+  .fund-foot { display:flex; justify-content:space-between; font-size:12px; color:var(--faint); }
+  .fund-foot b { color:var(--ink); font-weight:500; }
+
+  /* earnings */
+  .earn { display:flex; align-items:baseline; gap:var(--s12); flex-wrap:wrap; }
+  .earn-strong { font-size:20px; font-weight:500; }
+  .earn-meta { font-size:13px; color:var(--muted); }
+
+  /* news */
+  .news-item { padding:var(--s12) 0; border-bottom:1px solid var(--rule); display:flex; justify-content:space-between; gap:var(--s16); }
+  .news-item:last-child { border-bottom:0; }
+  .news-title { font-family:var(--sans); font-size:15px; }
+  .news-src { font-size:11px; color:var(--faint); white-space:nowrap; padding-top:2px; }
+
+  /* banner */
+  .banner { font-size:13px; color:var(--muted); padding:var(--s12) var(--s24);
+    border-bottom:1px solid var(--rule); background:var(--surface); }
+  .banner b { color:var(--ink); font-weight:500; }
+  .banner code { color:var(--accent); }
+
+  /* ── view toggle (segmented) ──────────────────────────── */
+  .seg { display:inline-flex; border:1px solid var(--rule); border-radius:4px; overflow:hidden; }
+  .seg button {
+    border:0; background:transparent; padding:6px 14px; font-size:12px; letter-spacing:0.04em;
+    cursor:pointer; color:var(--muted); border-right:1px solid var(--rule);
+  }
+  .seg button:last-child { border-right:0; }
+  .seg button[aria-pressed="true"] { background:var(--ink); color:var(--paper); }
+  .seg .pip { display:inline-block; min-width:16px; margin-left:6px; padding:0 4px; border-radius:8px;
+    background:var(--amber); color:var(--paper); font-size:10px; font-weight:600; }
+  .seg button[aria-pressed="true"] .pip { background:var(--paper); color:var(--ink); }
+
+  /* ── signals view ─────────────────────────────────────── */
+  .sv { padding:var(--s32) var(--s48); max-width:980px; }
+  .sv-head { display:flex; align-items:baseline; gap:var(--s16); border-bottom:1px solid var(--rule);
+    padding-bottom:var(--s12); margin-bottom:var(--s24); }
+  .sv-title { font-size:18px; font-weight:600; letter-spacing:0.03em; }
+  .sv-sub { font-size:12px; color:var(--muted); }
+  .sv-tally { margin-left:auto; font-size:12px; color:var(--muted); display:flex; gap:var(--s12); }
+
+  .hcard { border:1px solid var(--rule); background:var(--surface); padding:var(--s16) var(--s24); }
+  .hcard + .hcard { margin-top:var(--s16); }
+  .hcard-head { display:flex; align-items:baseline; gap:var(--s12); margin-bottom:var(--s8); }
+  .hcard-tkr { font-size:15px; font-weight:600; letter-spacing:0.02em; }
+  .hcard-label { font-family:var(--sans); font-size:13px; color:var(--muted); }
+  .hcard-empty { font-size:13px; color:var(--faint); }
+  .hcard-quiet { opacity:0.62; }
+
+  .sig-row { display:grid; grid-template-columns:auto 1fr auto; align-items:start; gap:var(--s12);
+    padding:10px 0; border-top:1px solid var(--rule); }
+  .sig-mid { min-width:0; }
+  .sig-kind { font-size:10px; letter-spacing:0.08em; text-transform:uppercase; color:var(--muted); }
+  .sig-head { font-family:var(--sans); font-size:14px; margin-top:1px; }
+  .sig-detail { font-size:12px; color:var(--faint); margin-top:1px; }
+  .sig-stamp { font-size:11px; color:var(--faint); white-space:nowrap; text-align:right; padding-top:1px; }
+  .sig-peer { padding-left:var(--s16); }
+  .peer-of { display:inline-block; font-size:10px; letter-spacing:0.06em; color:var(--muted);
+    border:1px solid var(--rule); border-radius:3px; padding:0 5px; margin-left:6px; }
+
+  .sev { font-size:10px; letter-spacing:0.07em; padding:2px 7px; border-radius:3px; font-weight:600;
+    text-transform:uppercase; white-space:nowrap; line-height:1.6; }
+  .sev-high { background:var(--ink); color:var(--paper); }
+  .sev-medium { color:var(--amber); border:1px solid var(--amber); }
+  .sev-low { color:var(--faint); border:1px solid var(--rule); }
+
+  .research-btn { border:1px solid var(--rule); border-radius:4px; background:var(--surface);
+    padding:5px 11px; font-size:12px; color:var(--accent); cursor:pointer; transition:border-color .12s ease; }
+  .research-btn:hover { border-color:var(--accent); }
+
+  /* ── dossier modal ────────────────────────────────────── */
+  .scrim { position:fixed; inset:0; background:rgba(26,26,23,0.34); display:none;
+    align-items:flex-start; justify-content:center; padding:48px 16px; z-index:20; overflow:auto; }
+  .scrim.open { display:flex; }
+  .dossier { background:var(--paper); border:1px solid var(--rule); border-radius:6px;
+    width:100%; max-width:760px; padding:var(--s32); animation:rise .16s ease-out; }
+  .dossier-head { display:flex; align-items:baseline; justify-content:space-between; gap:var(--s16);
+    border-bottom:1px solid var(--rule); padding-bottom:var(--s12); margin-bottom:var(--s16); }
+  .dossier-title { font-size:18px; font-weight:600; }
+  .dossier-close { border:0; background:transparent; font-size:20px; line-height:1; color:var(--muted); cursor:pointer; }
+  .dsec { margin-top:var(--s24); }
+  .dsec h4 { font-size:11px; letter-spacing:0.08em; text-transform:uppercase; color:var(--ink);
+    margin:0 0 var(--s8) 0; font-weight:600; }
+  .dgrid { display:grid; grid-template-columns:repeat(4,1fr); gap:1px; background:var(--rule); border:1px solid var(--rule); }
+  .dgrid .metric { padding:8px 12px; }
+  .dgrid .metric-val { font-size:18px; }
+  .drow { display:flex; justify-content:space-between; gap:var(--s16); font-size:13px; padding:5px 0;
+    border-bottom:1px solid var(--rule); }
+  .drow:last-child { border-bottom:0; }
+  .dmono { font-family:var(--mono); }
+  .prompt-box { background:var(--surface); border:1px solid var(--rule); border-radius:4px;
+    padding:var(--s16); font-family:var(--sans); font-size:13px; color:var(--ink); }
+  .copybtn { margin-top:var(--s8); border:1px solid var(--rule); border-radius:4px; background:var(--surface);
+    padding:6px 12px; font-size:12px; color:var(--accent); cursor:pointer; }
+  .copybtn:hover { border-color:var(--accent); }
+  .dnote { font-size:11px; color:var(--faint); margin-top:var(--s8); }
+
+  /* ── diligence memo ─────────────────────────────────────── */
+  .verdict { display:flex; flex-wrap:wrap; align-items:center; gap:var(--s12);
+    border:1px solid var(--rule); border-radius:6px; padding:var(--s16); background:var(--surface); }
+  .verdict-tag { font-family:var(--sans); font-size:13px; font-weight:600; letter-spacing:0.04em;
+    text-transform:uppercase; padding:4px 12px; border-radius:3px; }
+  .v-actionable { background:var(--ink); color:var(--paper); }
+  .v-watch { background:var(--amber); color:var(--paper); }
+  .v-pass { border:1px solid var(--faint); color:var(--muted); }
+  .v-avoid { background:var(--down); color:var(--paper); }
+  .v-insufficient { border:1px dashed var(--faint); color:var(--muted); }
+  .verdict-meta { font-size:12px; color:var(--muted); }
+  .verdict-size { flex-basis:100%; font-size:13px; color:var(--ink); border-top:1px solid var(--rule); padding-top:var(--s8); }
+  .verdict-size b { font-weight:600; }
+  .chk-row { display:flex; align-items:baseline; gap:var(--s8); font-size:13px; padding:5px 0; border-bottom:1px solid var(--rule); }
+  .chk-row:last-child { border-bottom:0; }
+  .chk-row .mk { font-family:var(--sans); width:1.1em; flex:none; }
+  .mk-pass { color:var(--up); } .mk-fail { color:var(--down); } .mk-unknown { color:var(--faint); }
+  .mk-kill { color:var(--down); font-weight:700; } .mk-clear { color:var(--faint); }
+  .chk-label { flex:1; }
+  .chk-val { font-family:var(--mono); color:var(--muted); font-size:12px; text-align:right; }
+  .scn { width:100%; border-collapse:collapse; font-size:13px; }
+  .scn th, .scn td { text-align:right; padding:6px 10px; border-bottom:1px solid var(--rule); }
+  .scn th:first-child, .scn td:first-child { text-align:left; font-family:var(--sans); }
+  .scn th { font-size:10px; letter-spacing:0.06em; text-transform:uppercase; color:var(--muted); font-weight:500; }
+  .scn td.num { font-family:var(--mono); }
+  .risk-row { display:flex; align-items:center; gap:var(--s12); font-size:13px; padding:5px 0; border-bottom:1px solid var(--rule); }
+  .risk-row:last-child { border-bottom:0; }
+  .risk-factor { width:80px; font-family:var(--sans); flex:none; }
+  .risk-chip { font-size:10px; font-weight:600; text-transform:uppercase; letter-spacing:0.04em;
+    padding:2px 8px; border-radius:3px; min-width:60px; text-align:center; flex:none; }
+  .rc-high { background:var(--ink); color:var(--paper); }
+  .rc-medium { color:var(--amber); border:1px solid var(--amber); }
+  .rc-low { color:var(--faint); border:1px solid var(--rule); }
+  .rc-unknown { color:var(--faint); border:1px dashed var(--rule); }
+  .bullets { margin:0; padding-left:1.1em; font-size:13px; color:var(--ink); }
+  .bullets li { margin:3px 0; }
+  /* focus verdict pill */
+  .verdict-pill { font-size:10px; font-weight:600; text-transform:uppercase; letter-spacing:0.05em;
+    padding:3px 9px; border-radius:3px; border:1px solid var(--rule); color:var(--muted); white-space:nowrap; }
+  .verdict-pill.vp-actionable { background:var(--ink); color:var(--paper); border-color:var(--ink); }
+  .verdict-pill.vp-watch { color:var(--amber); border-color:var(--amber); }
+  .verdict-pill.vp-avoid { color:var(--down); border-color:var(--down); }
+  .verdict-pill .vp-up { opacity:0.8; font-weight:500; }
+
+  /* responsive */
+  @media (max-width:820px) {
+    .layout { grid-template-columns:1fr; }
+    .rail { border-right:0; border-bottom:1px solid var(--rule); padding:var(--s16); }
+    .rail .desktop-stack { display:flex; gap:var(--s24); overflow-x:auto; }
+    .wl { flex-direction:row; gap:var(--s8); }
+    .wl-row { min-width:128px; }
+    .wl-spark { display:none; }
+    .conn-wrap { min-width:160px; }
+    .main { padding:var(--s24) var(--s16); }
+    .metrics { grid-template-columns:repeat(2,1fr); }
+    .fund { grid-template-columns:1fr; gap:var(--s16); }
+    .price { font-size:36px; }
+    .sv { padding:var(--s24) var(--s16); }
+    .hcard { padding:var(--s16); }
+    .dossier { padding:var(--s24); }
+    .dgrid { grid-template-columns:repeat(2,1fr); }
+    .seg button { padding:6px 10px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, .focus { animation:none !important; transition:none !important; }
+    .cursor { animation:none; }
+  }
+  /* ── screener + research views ─────────────────────────── */
+  .sx-strats { display:flex; flex-wrap:wrap; gap:6px; margin:2px 0 14px; }
+  .sx-strats button { font:inherit; font-size:12px; padding:6px 11px; border-radius:999px; border:1px solid var(--rule); background:transparent; color:var(--muted); cursor:pointer; min-height:34px; }
+  .sx-strats button[aria-pressed="true"] { background:var(--ink); color:var(--paper); border-color:var(--ink); }
+  .tbl-wrap { overflow-x:auto; -webkit-overflow-scrolling:touch; border:1px solid var(--rule); border-radius:10px; }
+  table.sx { border-collapse:collapse; width:100%; font-size:12.5px; min-width:680px; }
+  table.sx th, table.sx td { padding:8px 10px; text-align:right; white-space:nowrap; border-bottom:1px solid var(--rule); }
+  table.sx th:nth-child(-n+2), table.sx td:nth-child(-n+2) { text-align:left; }
+  table.sx thead th { position:sticky; top:0; background:var(--paper); color:var(--muted); font-weight:600; }
+  table.sx tbody tr { cursor:pointer; }
+  table.sx tbody tr:hover { background:color-mix(in oklch, var(--ink) 5%, transparent); }
+  table.sx .score { font-weight:700; }
+  .sx-tkr { font-weight:600; }
+  .sx-kill { color:var(--down); }
+  .rp-grid { display:flex; flex-direction:column; gap:10px; }
+  .rp-card { border:1px solid var(--rule); border-radius:12px; padding:14px 16px; cursor:pointer; background:transparent; text-align:left; font:inherit; }
+  .rp-card:hover { border-color:var(--ink); }
+  .rp-card h4 { margin:0 0 4px; font-size:15px; }
+  .rp-card .rp-meta { color:var(--muted); font-size:12px; }
+  .rp-new { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:4px 0 16px; }
+  .rp-new input, .rp-form input, .rp-form textarea, .rp-form select {
+    font:inherit; font-size:13px; padding:9px 11px; border:1px solid var(--rule); border-radius:9px;
+    background:var(--paper); color:var(--ink); min-height:40px; }
+  .rp-form textarea { width:100%; min-height:64px; resize:vertical; }
+  .rp-btn { font:inherit; font-size:13px; padding:9px 14px; border-radius:9px; border:1px solid var(--ink); background:var(--ink); color:var(--paper); cursor:pointer; min-height:40px; }
+  .rp-btn.ghost { background:transparent; color:var(--ink); }
+  .rp-form { display:flex; flex-direction:column; gap:8px; margin:8px 0 16px; }
+  .rp-q { display:flex; gap:8px; align-items:flex-start; padding:6px 0; border-bottom:1px solid var(--rule); }
+  .rp-q .q-open { color:var(--amber); } .rp-q .q-done { color:var(--muted); }
+  .synth-out { margin-top:10px; padding:12px 14px; border:1px solid var(--rule); border-left:3px solid var(--accent); border-radius:8px; background:color-mix(in oklch, var(--accent) 5%, transparent); white-space:pre-wrap; font-size:13.5px; line-height:1.5; }
+  .synth-warn { margin-top:8px; color:var(--amber); font-size:12.5px; }
+  @media (max-width:640px){
+    .sx-strats button { font-size:11px; padding:6px 9px; }
+    table.sx { font-size:12px; }
+  }
+</style>
+</head>
+<body>
+  <header class="masthead">
+    <div class="brand">LEDGER<span class="cursor">_</span></div>
+    <div class="seg" role="tablist" aria-label="View">
+      <button id="tabEvaluate" role="tab" aria-pressed="true">Evaluate</button>
+      <button id="tabSignals" role="tab" aria-pressed="false">Signals<span class="pip" id="sigPip" hidden>0</span></button>
+      <button id="tabScreener" role="tab" aria-pressed="false">Screener</button>
+      <button id="tabResearch" role="tab" aria-pressed="false">Research</button>
+    </div>
+    <div class="mast-right">
+      <label class="add" id="addBox">
+        <span aria-hidden="true">⌕</span>
+        <input id="addInput" placeholder="add ticker" autocomplete="off" spellcheck="false" aria-label="Add ticker" />
+      </label>
+      <span class="health-mini" id="healthMini">—</span>
+      <span class="date" id="dateEl"></span>
+    </div>
+  </header>
+
+  <div class="banner" id="banner" hidden></div>
+
+  <div class="layout" id="evaluateView">
+    <aside class="rail">
+      <div class="desktop-stack">
+        <div class="rail-section" style="flex:1">
+          <p class="rail-head">Watchlist</p>
+          <nav class="wl" id="watchlist" aria-label="Watchlist"></nav>
+          <button class="add-row" id="addRow">+ add ticker</button>
+        </div>
+        <div class="rail-section conn-wrap">
+          <p class="rail-head">Connectors</p>
+          <div id="connectors"></div>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <section class="focus" id="focus" aria-live="polite"></section>
+    </main>
+  </div>
+
+  <div class="sv" id="signalsView" hidden></div>
+  <div class="sv" id="screenerView" hidden></div>
+  <div class="sv" id="researchView" hidden></div>
+
+  <div class="scrim" id="scrim" role="dialog" aria-modal="true" aria-label="Diligence memo">
+    <div class="dossier" id="dossier"></div>
+  </div>
+
+<script>
+/* ─────────────────────────────────────────────────────────────────────────
+   Ledger dashboard. Tries the local framework API (/api/...). If it's not
+   reachable (served as a static file, or before keys are set), it falls back
+   to clearly-labelled SAMPLE data so the screen is always legible.
+   Provenance routing mirrors the backend: price/metrics/earnings ← Financial
+   Datasets; fundamentals & news ← ROIC AI.
+───────────────────────────────────────────────────────────────────────── */
+
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+const SAMPLE = {
+  NVDA: {
+    name:"NVIDIA Corporation", sector:"Semiconductors", cap:"$3.40T",
+    price:138.40, day:1.24, series:[118,122,120,128,131,129,134,136,135,138.4],
+    src:{metrics:"financial-datasets", fund:"roic", earn:"financial-datasets", news:"roic"},
+    metrics:{ "P/E":"54.2", "EV/EBITDA":"41.8", "ROIC":"56.3%", "ROE":"91.0%",
+              "Op margin":"62.1%", "Net margin":"55.2%", "Debt/EBITDA":"0.3×", "FCF (ttm)":"$28.4B" },
+    fund:{ years:["FY21","FY22","FY23","FY24","FY25"],
+           Revenue:[16.7,26.9,27.0,60.9,96.3], "Op income":[4.5,10.0,5.6,33.0,64.0], "Net income":[4.3,9.8,4.4,29.8,57.0] },
+    earn:{ period:"Q3 FY25", eps:0.81, est:0.75, surprise:8.0, next:"~Feb 2026" },
+    news:[ ["Data-center demand guidance raised for the coming quarter","4h"],
+           ["New accelerator line introduced at developer event","1d"],
+           ["Supply constraints easing, channel partners indicate","2d"] ],
+  },
+  AAPL: {
+    name:"Apple Inc.", sector:"Consumer Electronics", cap:"$3.45T",
+    price:226.10, day:-0.41, series:[231,229,230,228,227,229,227,226,227,226.1],
+    src:{metrics:"financial-datasets", fund:"roic", earn:"financial-datasets", news:"roic"},
+    metrics:{ "P/E":"35.0", "EV/EBITDA":"26.0", "ROIC":"51.0%", "ROE":"150%",
+              "Op margin":"31.5%", "Net margin":"26.3%", "Debt/EBITDA":"0.9×", "FCF (ttm)":"$108B" },
+    fund:{ years:["FY21","FY22","FY23","FY24","FY25"],
+           Revenue:[365,394,383,391,400], "Op income":[108,119,114,123,127], "Net income":[94,99,97,93,96] },
+    earn:{ period:"Q4 FY25", eps:1.64, est:1.60, surprise:2.5, next:"~Jan 2026" },
+    news:[ ["Services segment reaches a new quarterly high","6h"],
+           ["Supplier diversification continues across regions","1d"],
+           ["Buyback program extended, filing shows","3d"] ],
+  },
+  MSFT: {
+    name:"Microsoft Corporation", sector:"Software — Infrastructure", cap:"$3.18T",
+    price:428.00, day:0.31, series:[418,421,420,423,425,424,427,426,427,428],
+    src:{metrics:"financial-datasets", fund:"roic", earn:"financial-datasets", news:"roic"},
+    metrics:{ "P/E":"36.0", "EV/EBITDA":"25.0", "ROIC":"33.0%", "ROE":"38.0%",
+              "Op margin":"45.2%", "Net margin":"36.1%", "Debt/EBITDA":"0.5×", "FCF (ttm)":"$74B" },
+    fund:{ years:["FY21","FY22","FY23","FY24","FY25"],
+           Revenue:[168,198,212,245,270], "Op income":[70,83,89,109,122], "Net income":[61,73,72,88,97] },
+    earn:{ period:"Q1 FY26", eps:3.30, est:3.10, surprise:6.5, next:"~Jan 2026" },
+    news:[ ["Cloud growth holds above prior guidance","5h"],
+           ["Datacenter capacity expansion announced","2d"],
+           ["Enterprise commitments rise quarter on quarter","3d"] ],
+  },
+  GOOGL: {
+    name:"Alphabet Inc.", sector:"Internet Content & Information", cap:"$2.20T",
+    price:178.50, day:0.83, series:[172,174,173,175,176,175,177,178,177,178.5],
+    src:{metrics:"financial-datasets", fund:"roic", earn:"financial-datasets", news:"roic"},
+    metrics:{ "P/E":"24.0", "EV/EBITDA":"17.0", "ROIC":"28.0%", "ROE":"30.0%",
+              "Op margin":"32.4%", "Net margin":"27.1%", "Debt/EBITDA":"0.2×", "FCF (ttm)":"$69B" },
+    fund:{ years:["FY21","FY22","FY23","FY24","FY25"],
+           Revenue:[257,283,307,340,360], "Op income":[78,74,84,112,120], "Net income":[76,60,73,100,108] },
+    earn:{ period:"Q3 FY25", eps:2.12, est:1.85, surprise:14.6, next:"~Feb 2026" },
+    news:[ ["Search and cloud both outperform expectations","7h"],
+           ["Capital expenditure raised for infrastructure","1d"],
+           ["Regulatory review continues in two regions","4d"] ],
+  },
+  AMD: {
+    name:"Advanced Micro Devices", sector:"Semiconductors", cap:"$256B",
+    price:158.20, day:-1.12, series:[166,164,162,161,160,162,160,159,159,158.2],
+    src:{metrics:"financial-datasets", fund:"roic", earn:"financial-datasets", news:"roic"},
+    metrics:{ "P/E":"110", "EV/EBITDA":"45.0", "ROIC":"8.0%", "ROE":"6.0%",
+              "Op margin":"8.1%", "Net margin":"6.2%", "Debt/EBITDA":"0.4×", "FCF (ttm)":"$4.2B" },
+    fund:{ years:["FY21","FY22","FY23","FY24","FY25"],
+           Revenue:[16.4,23.6,22.7,25.8,30.1], "Op income":[3.6,1.3,0.4,2.0,3.4], "Net income":[3.2,1.3,0.85,1.6,2.6] },
+    earn:{ period:"Q3 FY25", eps:0.92, est:0.88, surprise:4.5, next:"~Feb 2026" },
+    news:[ ["Data-center segment outpaces overall growth","8h"],
+           ["Next-generation parts enter production","2d"],
+           ["Gross margin guidance edged higher","5d"] ],
+  },
+};
+
+/* ── sample material-events (powers the Signals view + dossier demo) ──────── */
+const SAMPLE_SIGNALS = [
+  {ticker:"NVDA", kind:"insider-sell", severity:"high", headline:"3 insiders sold $48.2M (7d)", detail:"Cluster selling across 3 reporting insiders.", source:"financial-datasets", date:"2026-06-17"},
+  {ticker:"NVDA", kind:"filing", severity:"high", headline:"8-K filed — material event", detail:"Current report (8-K).", source:"financial-datasets", date:"2026-06-16"},
+  {ticker:"NVDA", kind:"news", severity:"low", headline:"Data-center demand guidance raised for the coming quarter", source:"roic", date:"2026-06-18"},
+  {ticker:"AMD", peerOf:"NVDA", kind:"price-move", severity:"medium", headline:"Price moved ▼ 6.1% to $158.20", detail:"Daily move beyond your threshold.", source:"financial-datasets", date:"2026-06-18"},
+  {ticker:"INTC", peerOf:"NVDA", kind:"regulatory", severity:"medium", headline:"Report: regulators reviewing foundry subsidies", detail:"Matched watch term “antitrust”.", source:"roic", date:"2026-06-17"},
+  {ticker:"AAPL", kind:"regulatory", severity:"high", headline:"EU opens App Store antitrust probe", detail:"Matched watch term “antitrust”.", source:"roic", date:"2026-06-17"},
+  {ticker:"AAPL", kind:"earnings", severity:"medium", headline:"Q4 FY25: EPS beat by 2.5%", detail:"Actual 1.64 vs 1.60 est.", source:"financial-datasets", date:"2026-06-12"},
+  {ticker:"GOOGL", peerOf:"AAPL", kind:"filing", severity:"medium", headline:"8-K filed — material event", detail:"Current report (8-K).", source:"financial-datasets", date:"2026-06-15"},
+  {ticker:"MSFT", kind:"insider-sell", severity:"medium", headline:"S. Nadella (CEO) sold $12.4M", detail:"Form 4 dated 2026-06-14.", source:"financial-datasets", date:"2026-06-14"},
+  {ticker:"MSFT", kind:"news", severity:"low", headline:"Cloud growth holds above prior guidance", source:"roic", date:"2026-06-18"},
+  {ticker:"GOOGL", kind:"regulatory", severity:"high", headline:"DOJ remedies hearing scheduled", detail:"Matched watch term “DOJ”.", source:"roic", date:"2026-06-16"},
+  {ticker:"AMD", kind:"price-move", severity:"medium", headline:"Price moved ▼ 6.1% to $158.20", detail:"Daily move beyond your threshold.", source:"financial-datasets", date:"2026-06-18"},
+  {ticker:"AMD", kind:"insider-buy", severity:"medium", headline:"L. Su (CEO) bought $3.1M", detail:"Open-market purchase.", source:"financial-datasets", date:"2026-06-13"},
+];
+const SAMPLE_HOLDINGS = [
+  {ticker:"NVDA", label:"NVIDIA"}, {ticker:"AAPL", label:"Apple"}, {ticker:"MSFT", label:"Microsoft"},
+  {ticker:"GOOGL", label:"Alphabet"}, {ticker:"AMD", label:"AMD"},
+];
+const SEV_RANK = {high:3, medium:2, low:1};
+function sevSort(a,b){ return SEV_RANK[b.severity]-SEV_RANK[a.severity] || (b.date<a.date?-1:1); }
+
+function buildSampleDigest(){
+  const holdings = SAMPLE_HOLDINGS.map(h=>{
+    const own = SAMPLE_SIGNALS.filter(s=>s.ticker===h.ticker && !s.peerOf).slice().sort(sevSort);
+    const competitors = SAMPLE_SIGNALS.filter(s=>s.peerOf===h.ticker).slice().sort(sevSort);
+    const all=[...own,...competitors];
+    const top = all.length ? all.map(s=>s.severity).sort((x,y)=>SEV_RANK[y]-SEV_RANK[x])[0] : "none";
+    return {ticker:h.ticker, label:h.label, own, competitors, top};
+  });
+  const ranked=SAMPLE_SIGNALS.slice().sort(sevSort);
+  const counts={high:0,medium:0,low:0}; ranked.forEach(s=>counts[s.severity]++);
+  holdings.sort((a,b)=> SEV_RANK[b.top==="none"?"low":b.top] - SEV_RANK[a.top==="none"?"low":a.top]);
+  return {generatedAt:new Date().toISOString(), lookbackDays:7, holdings, ranked, counts, sample:true};
+}
+const SAMPLE_INSIDER = {
+  NVDA:{windowDays:90,buyUsd:0,sellUsd:48200000,sellers:3,netUsd:-48200000,source:"financial-datasets"},
+  MSFT:{windowDays:90,buyUsd:0,sellUsd:12400000,sellers:1,netUsd:-12400000,source:"financial-datasets"},
+  AMD:{windowDays:90,buyUsd:3100000,sellUsd:0,sellers:0,netUsd:3100000,source:"financial-datasets"},
+};
+const SAMPLE_FILINGS = {
+  NVDA:[{form:"8-K",date:"2026-06-16"},{form:"10-Q",date:"2026-05-21"}],
+  AAPL:[{form:"10-K",date:"2026-05-02"}],
+  GOOGL:[{form:"8-K",date:"2026-06-15"}],
+  MSFT:[{form:"10-Q",date:"2026-04-25"}],
+};
+/* ── diligence mandate (mirrors config/mandate.json) + sample memo ────────── */
+const MANDATE_CHECK = [
+  {id:"fcf_positive",label:"Positive free cash flow (TTM)",fact:"fcfTtm",op:">",value:0},
+  {id:"revenue_growth",label:"Revenue CAGR (3Y) ≥ 10%",fact:"revenueCagr3y",op:">=",value:0.10},
+  {id:"roic_quality",label:"ROIC ≥ 12%",fact:"roic",op:">=",value:0.12},
+  {id:"margin_durable",label:"Operating margin ≥ 15%",fact:"opMargin",op:">=",value:0.15},
+  {id:"leverage_ok",label:"Net debt / EBITDA ≤ 3×",fact:"debtEbitda",op:"<=",value:3},
+  {id:"valuation_reasonable",label:"Base-case upside ≥ 0% at current price",fact:"upsideBase",op:">=",value:0},
+];
+const MANDATE_KILL = [
+  {id:"insider_dump",label:"Insider selling > $10M trailing 6mo",fact:"insiderSell6moUsd",op:">",value:10e6},
+  {id:"overlevered",label:"Net debt / EBITDA > 4×",fact:"debtEbitda",op:">",value:4},
+  {id:"shrinking",label:"Revenue CAGR (3Y) < 0%",fact:"revenueCagr3y",op:"<",value:0},
+  {id:"regulatory_overhang",label:"Active high-severity regulatory flag",fact:"regulatoryHigh",op:">",value:0},
+];
+const SIZING = {maxPositionPct:8, starterPct:2, minRewardRiskForFull:2};
+function cmpOp(v,op,val){ if(v==null||!isFinite(v))return "unknown"; if(op===">")return v>val?"pass":"fail"; if(op===">=")return v>=val?"pass":"fail"; if(op==="<")return v<val?"pass":"fail"; if(op==="<=")return v<=val?"pass":"fail"; return "unknown"; }
+function numFrom(s){ if(s==null)return null; const n=parseFloat(String(s).replace(/[,$%×Bx]/gi,"")); return isFinite(n)?n:null; }
+const PCTF = n => n==null?"—":(n>=0?"+":"−")+Math.abs(n*100).toFixed(1)+"%";
+const PCTV = n => n==null?"—":(n*100).toFixed(0)+"%";
+const MON  = n => n==null?"—":Math.abs(n)>=1e9?"$"+(n/1e9).toFixed(1)+"B":Math.abs(n)>=1e6?"$"+(n/1e6).toFixed(1)+"M":"$"+Math.round(n).toLocaleString();
+const XF   = n => n==null?"—":n.toFixed(1)+"×";
+const PCT_FACTS = new Set(["roic","roe","grossMargin","opMargin","netMargin","revenueCagr3y","revenueCagr5y","upsideBase","upsideBull","upsideBear","earningsBeatRate"]);
+const MONEY_FACTS = new Set(["fcfTtm","revenueTtm","insiderSell6moUsd","insiderBuy6moUsd","insiderNet6moUsd"]);
+function fmtFactJS(fact,v){ if(v==null)return "—"; if(PCT_FACTS.has(fact))return PCTF(v); if(MONEY_FACTS.has(fact))return MON(v); if(fact==="debtEbitda"||fact==="pe")return XF(v); return (+v).toFixed(2); }
+function fmtTargetJS(fact,op,v){ const b=PCT_FACTS.has(fact)?PCTV(v):MONEY_FACTS.has(fact)?MON(v):(fact==="debtEbitda")?v+"×":String(v); return op+" "+b; }
+
+function buildSampleMemo(sym){
+  const v=SAMPLE[sym]||synth(sym), m=v.metrics||{};
+  const dec = x => x==null?null:x/100;
+  const pe=numFrom(m["P/E"]), evEbitda=numFrom(m["EV/EBITDA"]);
+  const roic=dec(numFrom(m["ROIC"])), roe=dec(numFrom(m["ROE"]));
+  const opMargin=dec(numFrom(m["Op margin"])), netMargin=dec(numFrom(m["Net margin"]));
+  const debtEbitda=numFrom(m["Debt/EBITDA"]);
+  const fcfRaw=numFrom(m["FCF (ttm)"]); const fcfTtm=fcfRaw==null?null:fcfRaw*1e9;
+  const price=v.price||null;
+  const rev=(v.fund&&v.fund.Revenue)?v.fund.Revenue:[];
+  const cagr=(arr=>{const a=arr.slice(-4); if(a.length<2||a[0]<=0)return null; return Math.pow(a[a.length-1]/a[0],1/(a.length-1))-1;})(rev);
+  const epsTtm=(pe&&pe>0&&price)?price/pe:null;
+  const ins=SAMPLE_INSIDER[sym]||null;
+  const insiderSell=ins?ins.sellUsd:null, insiderBuy=ins?ins.buyUsd:null, insiderNet=ins?ins.netUsd:null, insiderSellers=ins?ins.sellers:null;
+  const regHigh=SAMPLE_SIGNALS.filter(s=>s.ticker===sym&&!s.peerOf&&s.kind==="regulatory"&&s.severity==="high").length;
+  const regFlags=SAMPLE_SIGNALS.filter(s=>s.ticker===sym&&!s.peerOf&&s.kind==="regulatory").length;
+  const beat=(v.earn&&isFinite(v.earn.surprise))?(v.earn.surprise>=0?1:0):null;
+  const facts={pe,evEbitda,roic,roe,opMargin,netMargin,grossMargin:null,debtEbitda,fcfTtm,
+    revenueTtm:rev.length?rev[rev.length-1]*1e9:null,epsTtm,price,revenueCagr3y:cagr,revenueCagr5y:cagr,
+    netIncomePositive:1,insiderSell6moUsd:insiderSell,insiderBuy6moUsd:insiderBuy,insiderNet6moUsd:insiderNet,
+    insiderSellers6mo:insiderSellers,earningsBeatRate:beat,regulatoryFlags:regFlags,regulatoryHigh:regHigh};
+
+  let valuation;
+  if(pe&&pe>0&&epsTtm&&price){
+    const baseG=(cagr!=null&&cagr>-0.5&&cagr<1)?cagr:0.10, bullG=Math.max(0.20,baseG+0.10), bearG=0, expand=0.20, compress=0.30;
+    const mk=(name,g,mult)=>{const fair=epsTtm*Math.pow(1+g,1)*mult; return{name,growth:g,targetMultiple:mult,fairPrice:fair,upside:price>0?fair/price-1:0};};
+    const base=mk("base",baseG,pe), bull=mk("bull",bullG,pe*(1+expand)), bear=mk("bear",bearG,pe*(1-compress));
+    const dn=Math.abs(Math.min(0,bear.upside)), rr=dn<1e-6?(bull.upside>0?99:null):Math.max(0,bull.upside)/dn;
+    valuation={method:"P/E",profile:"profitable",sufficient:true,current:{price,multiple:pe},cases:{base,bull,bear},rewardRisk:rr};
+    facts.upsideBase=base.upside; facts.upsideBull=bull.upside; facts.upsideBear=bear.upside;
+  } else {
+    valuation={method:"none",profile:"growth",sufficient:false,note:"Insufficient inputs to model.",current:{price,multiple:pe||null},cases:null,rewardRisk:null};
+  }
+
+  const checklist=MANDATE_CHECK.map(r=>({id:r.id,label:r.label,status:cmpOp(facts[r.fact],r.op,r.value),actual:fmtFactJS(r.fact,facts[r.fact]),target:fmtTargetJS(r.fact,r.op,r.value)}));
+  const kill=MANDATE_KILL.map(r=>{const raw=cmpOp(facts[r.fact],r.op,r.value); return{id:r.id,label:r.label,status:raw==="pass"?"triggered":raw==="fail"?"clear":"unknown",actual:fmtFactJS(r.fact,facts[r.fact])};});
+  const passed=checklist.filter(c=>c.status==="pass").length, unknown=checklist.filter(c=>c.status==="unknown").length, total=checklist.length;
+  const triggered=kill.filter(k=>k.status==="triggered"), rr=valuation.rewardRisk;
+  let label,rationale,sizing;
+  if(triggered.length){label="Avoid";rationale=["Kill criterion fired: "+triggered.map(t=>t.label).join("; ")+"."];sizing="Exit / do not initiate (0%).";}
+  else if(unknown>=Math.ceil(total/2)){label="Insufficient data";rationale=[unknown+" of "+total+" checklist items couldn't be evaluated."];sizing="Gather data before sizing.";}
+  else if(passed===total){label="Actionable";rationale=["Clears all "+total+" must-pass items; no kill criterion fired."];sizing=(rr!=null&&rr>=SIZING.minRewardRiskForFull)?("Up to "+SIZING.maxPositionPct+"% (reward/risk "+rr.toFixed(1)+"× supports a full position)."):("Starter "+SIZING.starterPct+"–"+Math.round(SIZING.maxPositionPct/2)+"% (reward/risk below "+SIZING.minRewardRiskForFull+"× — build on confirmation).");}
+  else if(passed>=total-1){label="Watch";rationale=["Clears "+passed+"/"+total+" must-pass items."];sizing="Starter "+SIZING.starterPct+"% only, on confirmation of the open item.";}
+  else {label="Pass";rationale=["Only "+passed+"/"+total+" must-pass items clear."];sizing="Watchlist only — does not meet the mandate.";}
+
+  const vp=[];
+  if(valuation.sufficient){
+    vp.push("On "+valuation.method+", base case implies "+PCTF(valuation.cases.base.upside)+" to fair value (current "+pe.toFixed(1)+"×, base growth "+PCTV(valuation.cases.base.growth)+", multiple held).");
+    vp.push("Reward/risk "+(rr!=null?rr.toFixed(1):"—")+"× — bull "+PCTF(valuation.cases.bull.upside)+" vs bear "+PCTF(valuation.cases.bear.upside)+".");
+  }
+  if(cagr!=null&&pe!=null)vp.push(PCTV(cagr)+" 3Y revenue CAGR against a "+pe.toFixed(1)+"× P/E.");
+  if(roic!=null)vp.push("Quality: ROIC "+PCTV(roic)+", operating margin "+(opMargin!=null?PCTV(opMargin):"—")+", "+(fcfTtm!=null?(fcfTtm>0?"FCF-positive":"FCF-negative"):"FCF —")+".");
+  if(insiderNet!=null)vp.push("Insiders net "+MON(insiderNet)+" over ~6 months"+(insiderSellers?" ("+insiderSellers+" sellers)":"")+".");
+
+  const cats=[];
+  if(v.earn&&v.earn.next)cats.push("Next earnings: "+v.earn.next+".");
+  (SAMPLE_FILINGS[sym]||[]).forEach(f=>cats.push(f.form+" filed ("+f.date+")."));
+  SAMPLE_SIGNALS.filter(s=>s.ticker===sym&&!s.peerOf&&s.kind==="regulatory").forEach(s=>cats.push("Regulatory: "+s.headline+"."));
+  if(!cats.length)cats.push("No scheduled catalysts surfaced.");
+
+  const risk=[];
+  if(insiderSell==null)risk.push({factor:"Insider",level:"unknown",note:"No insider data."});
+  else if(insiderSell>10e6||(insiderSellers||0)>=3)risk.push({factor:"Insider",level:"high",note:MON(insiderSell)+" sold / "+insiderSellers+" sellers (6mo)."});
+  else if((insiderNet||0)<0)risk.push({factor:"Insider",level:"medium",note:"Net selling "+MON(insiderNet)+"."});
+  else risk.push({factor:"Insider",level:"low",note:"No material net selling."});
+  if(regHigh>0)risk.push({factor:"Regulatory",level:"high",note:regHigh+" high-severity flag(s)."});
+  else if(regFlags>0)risk.push({factor:"Regulatory",level:"medium",note:regFlags+" flag(s) in window."});
+  else risk.push({factor:"Regulatory",level:"low",note:"No active flags."});
+  if(debtEbitda==null)risk.push({factor:"Leverage",level:"unknown",note:"No leverage data."});
+  else if(debtEbitda>4)risk.push({factor:"Leverage",level:"high",note:"Net debt/EBITDA "+XF(debtEbitda)+"."});
+  else if(debtEbitda>3)risk.push({factor:"Leverage",level:"medium",note:"Net debt/EBITDA "+XF(debtEbitda)+"."});
+  else risk.push({factor:"Leverage",level:"low",note:"Net debt/EBITDA "+XF(debtEbitda)+"."});
+  if(!valuation.sufficient)risk.push({factor:"Valuation",level:"unknown",note:"Insufficient inputs."});
+  else if(valuation.cases.base.upside<0)risk.push({factor:"Valuation",level:"high",note:"Base case "+PCTF(valuation.cases.base.upside)+" — priced rich."});
+  else if((rr||0)>=2)risk.push({factor:"Valuation",level:"low",note:"Base "+PCTF(valuation.cases.base.upside)+", reward/risk "+rr.toFixed(1)+"×."});
+  else risk.push({factor:"Valuation",level:"medium",note:"Base "+PCTF(valuation.cases.base.upside)+", modest skew."});
+
+  const q=[];
+  if(cagr!=null)q.push("Revenue CAGR 3Y "+PCTV(cagr)+".");
+  if(opMargin!=null||netMargin!=null)q.push("Margins — op "+(opMargin!=null?PCTV(opMargin):"—")+", net "+(netMargin!=null?PCTV(netMargin):"—")+".");
+  if(roic!=null)q.push("ROIC "+PCTV(roic)+(roe!=null?", ROE "+PCTV(roe):"")+".");
+  if(fcfTtm!=null)q.push("Free cash flow (TTM) "+MON(fcfTtm)+".");
+  if(debtEbitda!=null)q.push("Net debt / EBITDA "+XF(debtEbitda)+".");
+  const insL=[]; if(insiderNet!=null){insL.push("Net "+MON(insiderNet)+" over ~6mo (buys "+MON(insiderBuy)+", sells "+MON(insiderSell)+").");if(insiderSellers)insL.push(insiderSellers+" distinct seller(s).");} else insL.push("No insider transactions.");
+  const mgmtL=[]; if(v.earn&&isFinite(v.earn.surprise))mgmtL.push("Latest quarter ("+(v.earn.period||"?")+") EPS surprise "+PCTF((v.earn.surprise||0)/100)+"."); mgmtL.push("Full guidance-vs-actuals scorecard runs as a Claude Code transcript sub-agent.");
+  const valL=[]; if(valuation.sufficient){valL.push("Method "+valuation.method+"; current "+pe.toFixed(1)+"×.");valL.push("Base "+PCTF(valuation.cases.base.upside)+" · Bull "+PCTF(valuation.cases.bull.upside)+" · Bear "+PCTF(valuation.cases.bear.upside)+".");} else valL.push(valuation.note);
+
+  return {ticker:sym,name:v.name||sym,sector:v.sector||"—",generatedAt:new Date().toISOString(),sample:true,
+    verdict:{label,rationale,killTriggered:triggered.length>0,checklistPassed:passed,checklistTotal:total,checklistUnknown:unknown,sizing,rewardRisk:rr},
+    checklist,kill,valuation,variantPerception:vp,catalysts:cats,riskMatrix:risk,
+    workstreams:[{title:"Valuation (base / bull / bear)",lines:valL},{title:"Fundamental quality",lines:q.length?q:["No fundamentals."]},{title:"Insider & ownership",lines:insL},{title:"Management delivery",lines:mgmtL}],
+    facts, provenance:[{op:"metrics.snapshot",source:"financial-datasets"},{op:"financials.income",source:"roic"},{op:"prices.historical",source:"financial-datasets"},{op:"insider.trades",source:"financial-datasets"}]};
+}
+
+let MODE = "sample";                 // "live" once the API answers
+let WATCH = Object.keys(SAMPLE);     // replaced by /api/watchlist when live
+let ACTIVE = WATCH[0];
+let HEALTH = null;
+const DATA = {};                     // live records by symbol, fetched from /api/ticker
+
+// Optional shared-secret for remote/phone access. Read once from the page URL and kept
+// in memory only (no localStorage). U() appends it to API calls when present.
+const TOKEN = new URLSearchParams(location.search).get("token") || "";
+function U(path){ return TOKEN ? path + (path.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(TOKEN) : path; }
+function POST(path, body){ return fetch(U(path), { method:"POST", headers:{ "Content-Type":"application/json", ...(TOKEN?{"X-Ledger-Token":TOKEN}:{}) }, body: JSON.stringify(body), cache:"no-store" }); }
+
+function synth(sym){
+  return { symbol:sym, name:sym, sector:"—", cap:"—", price:0, day:0, series:[0,0],
+    src:{metrics:"—",fund:"—",earn:"—",news:"—"}, ages:{}, metrics:{},
+    fund:{years:[],Revenue:[],"Op income":[],"Net income":[]},
+    earn:{period:"—",eps:0,est:0,surprise:0,next:"—"}, news:[] };
+}
+async function resolve(sym){
+  if (MODE!=="live") return { rec: SAMPLE[sym] || synth(sym), sample:true };
+  if (DATA[sym]) return { rec: DATA[sym], sample:false };
+  try{
+    const r=await fetch(U(`/api/ticker?symbol=${encodeURIComponent(sym)}`),{cache:"no-store"});
+    const j=await r.json();
+    if (j && j.sample) return { rec: SAMPLE[sym] || synth(sym), sample:true };
+    DATA[sym]=j; return { rec:j, sample:false };
+  }catch{ return { rec: SAMPLE[sym] || synth(sym), sample:true }; }
+}
+
+const MEMO = {};                     // diligence memos by symbol (cache)
+async function getMemo(sym){
+  if (MEMO[sym]) return MEMO[sym];
+  let memo=null;
+  if (MODE==="live"){
+    try{
+      const r=await fetch(U(`/api/diligence?symbol=${encodeURIComponent(sym)}`),{cache:"no-store"});
+      const j=await r.json();
+      if (j && !j.error && j.provenance && j.provenance.length) memo=j;
+    }catch{}
+  }
+  if (!memo) memo=buildSampleMemo(sym);
+  MEMO[sym]=memo;
+  return memo;
+}
+
+/* ── formatting ──────────────────────────────────────────── */
+const money = n => "$" + Number(n).toFixed(2);
+const pct = n => (n>=0?"+":"−") + Math.abs(n).toFixed(2) + "%";
+const arrow = n => n>=0 ? "▲" : "▼";
+
+/* ── tiny SVG charts (no library, no axes) ───────────────── */
+function sparkline(series, w, h, color) {
+  const min=Math.min(...series), max=Math.max(...series), span=(max-min)||1;
+  const pts = series.map((v,i)=>{
+    const x = (i/(series.length-1))*(w-2)+1;
+    const y = h-1-((v-min)/span)*(h-2);
+    return x.toFixed(1)+","+y.toFixed(1);
+  }).join(" ");
+  return `<svg class="num" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">
+    <polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.25" stroke-linejoin="round" stroke-linecap="round"/>
+  </svg>`;
+}
+function barchart(series, w, h, color) {
+  const max=Math.max(...series, 0), span=max||1;
+  const gap=3, bw=(w-gap*(series.length-1))/series.length;
+  let bars="";
+  series.forEach((v,i)=>{
+    const bh=Math.max(1,(Math.max(v,0)/span)*(h-1));
+    const x=i*(bw+gap), y=h-bh;
+    bars += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" fill="${color}"/>`;
+  });
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">${bars}</svg>`;
+}
+
+/* ── stamp ───────────────────────────────────────────────── */
+function stamp(tool, age, sample) {
+  return sample
+    ? `<span class="stamp"><em>sample data</em> · ${tool}</span>`
+    : `<span class="stamp">via ${tool} · ${age||"—"}</span>`;
+}
+
+/* ── count-up for figures ────────────────────────────────── */
+function countUp(el, target, render) {
+  if (REDUCED) { el.textContent = render(target); return; }
+  const dur=450, t0=performance.now();
+  function step(t){
+    const k=Math.min(1,(t-t0)/dur), e=1-Math.pow(1-k,3);
+    el.textContent = render(target*e);
+    if (k<1) requestAnimationFrame(step); else el.textContent = render(target);
+  }
+  requestAnimationFrame(step);
+}
+
+/* ── render: watchlist ───────────────────────────────────── */
+function renderWatchlist() {
+  const nav = document.getElementById("watchlist");
+  nav.innerHTML = "";
+  WATCH.forEach(sym=>{
+    const d = DATA[sym] || SAMPLE[sym] || {price:0, day:0, series:[0,0]};
+    const sign = d.day>=0 ? "var(--up)" : "var(--down)";
+    const row = document.createElement("button");
+    row.className = "wl-row";
+    row.setAttribute("aria-current", sym===ACTIVE ? "true":"false");
+    row.innerHTML =
+      `<span class="wl-tkr">${sym}</span>
+       <span class="wl-delta delta ${d.day>=0?'up':'down'}">${pct(d.day)}</span>
+       <span class="wl-spark">${sparkline(d.series,200,18,sign)}</span>`;
+    row.addEventListener("click", ()=>select(sym));
+    nav.appendChild(row);
+  });
+}
+
+/* ── render: connectors ──────────────────────────────────── */
+function renderConnectors() {
+  const box = document.getElementById("connectors");
+  let rows;
+  if (HEALTH) {
+    const ready = HEALTH.filter(h=>h.status==="ready");
+    const needs = HEALTH.filter(h=>h.status==="no-credentials");
+    const none  = HEALTH.filter(h=>h.status==="no-adapter").length;
+    rows = ready.map(h=>`<div class="conn-row"><span class="dot live"></span>${h.slug}</div>`)
+      .concat(needs.map(h=>`<div class="conn-row"><span class="dot needs"></span>${h.slug} · needs key</div>`))
+      .concat([`<div class="conn-row"><span class="dot none"></span>${none} pending</div>`]).join("");
+  } else {
+    rows =
+      `<div class="conn-row"><span class="dot needs"></span>financial-datasets · needs key</div>
+       <div class="conn-row"><span class="dot needs"></span>roic · needs key</div>
+       <div class="conn-row"><span class="dot none"></span>48 pending</div>`;
+  }
+  box.innerHTML = rows;
+
+  const live = HEALTH ? HEALTH.filter(h=>h.status==="ready").length : 0;
+  const total = HEALTH ? HEALTH.length : 50;
+  document.getElementById("healthMini").innerHTML =
+    live>0 ? `<b>● ${live} live</b> · ${total-live} idle` : `● 0 live · ${total} idle`;
+}
+
+/* ── render: focus panel ─────────────────────────────────── */
+function renderFocus(d, sample) {
+  const focus = document.getElementById("focus");
+  const A = d.ages || {};
+  const hasMetrics = d.metrics && Object.keys(d.metrics).length;
+  const hasFund = d.fund && Array.isArray(d.fund.Revenue) && d.fund.Revenue.length;
+  const hasEarn = d.earn && (d.earn.eps || (d.earn.period && d.earn.period!=="—"));
+  const hasNews = d.news && d.news.length;
+
+  const metricCells = hasMetrics ? Object.entries(d.metrics).map(([k,v])=>
+    `<div class="metric"><div class="metric-label">${k}</div><div class="metric-val num" data-mval="${v}">${v}</div></div>`).join("")
+    : `<div class="metric" style="grid-column:1/-1;color:var(--muted)">No metrics from connected sources.</div>`;
+
+  const fundCols = hasFund ? ["Revenue","Op income","Net income"].map(k=>{
+    const a=d.fund[k]||[]; if(!a.length) return "";
+    const last=a[a.length-1], first=a[0];
+    const cagr = first>0 ? (Math.pow(last/first,1/Math.max(1,a.length-1))-1)*100 : 0;
+    const y=d.fund.years||[];
+    return `<div class="fund-item">
+      <div class="fund-label">${k}</div>
+      <div class="fund-chart">${barchart(a,200,42,"var(--ink)")}</div>
+      <div class="fund-foot"><span>${y[0]||""}–${y[a.length-1]||""}</span><b>${(Math.abs(last)>=100?last.toFixed(0):last.toFixed(1))}B · ${pct(cagr)} CAGR</b></div>
+    </div>`;
+  }).join("") : `<p style="color:var(--muted);margin:0">No statement data from connected sources.</p>`;
+
+  const e=d.earn||{};
+  const newsRows = hasNews ? d.news.map(([t,age])=>
+    `<div class="news-item"><span class="news-title">${t}</span><span class="news-src">${sample?"sample":d.src.news} · ${age}</span></div>`).join("")
+    : `<p style="color:var(--muted);margin:0">No recent news from connected sources.</p>`;
+
+  focus.innerHTML = `
+    <div class="focus-head">
+      <span class="tkr-big">${d.symbol||ACTIVE}</span>
+      <span class="co-name">${d.name||""}</span>
+      <span class="verdict-pill" id="verdictPill" title="Diligence verdict — per your mandate">verdict…</span>
+      <span style="margin-left:auto;display:flex;gap:8px">
+        <button class="research-btn" id="earningsBtn">Earnings review →</button>
+        <button class="research-btn" id="researchBtn">Diligence memo →</button>
+      </span>
+    </div>
+    <div class="co-meta">${d.sector||"—"} · ${d.cap||"—"}</div>
+
+    <div class="price-block">
+      <span class="price num" id="priceEl">${money(d.price||0)}</span>
+      <span class="price-delta delta ${d.day>=0?'up':'down'}">${pct(d.day||0)} ${arrow(d.day||0)}</span>
+      <span style="margin-left:auto">${stamp(d.src.metrics, A.metrics, sample)}</span>
+    </div>
+
+    <section class="section">
+      <div class="section-head"><span class="section-title">Key metrics</span>${stamp(d.src.metrics, A.metrics||"1d", sample)}</div>
+      <div class="metrics">${metricCells}</div>
+    </section>
+
+    <section class="section">
+      <div class="section-head"><span class="section-title">Fundamentals · 5Y</span>${stamp(d.src.fund, A.fund||"3d", sample)}</div>
+      <div class="fund">${fundCols}</div>
+    </section>
+
+    <section class="section">
+      <div class="section-head"><span class="section-title">Earnings</span>${stamp(d.src.earn, A.earn||"5d", sample)}</div>
+      ${hasEarn ? `<div class="earn">
+        <span class="earn-strong num">${e.period} · EPS ${Number(e.eps).toFixed(2)}</span>
+        <span class="earn-meta">vs ${Number(e.est).toFixed(2)} est ·
+          <span class="delta ${e.surprise>=0?'up':'down'}">${pct(e.surprise)} surprise</span> ·
+          next report ${e.next}</span>
+      </div>` : `<p style="color:var(--muted);margin:0">No earnings data from connected sources.</p>`}
+    </section>
+
+    <section class="section">
+      <div class="section-head"><span class="section-title">News</span>${stamp(d.src.news, A.news||"4h", sample)}</div>
+      <div>${newsRows}</div>
+    </section>
+  `;
+
+  // replay the panel's rise on every switch (CSS disables this under reduced-motion)
+  focus.style.animation="none"; void focus.offsetWidth; focus.style.animation="";
+
+  // animate the headline figures once, preserving each value's own decimals
+  countUp(document.getElementById("priceEl"), d.price||0, v=>money(v));
+  focus.querySelectorAll("[data-mval]").forEach(el=>{
+    const raw=el.getAttribute("data-mval");
+    const m=raw.match(/-?\d+(\.\d+)?/);
+    if (!m){ el.textContent=raw; return; }
+    const numStr=m[0], decimals=(numStr.split(".")[1]||"").length, target=parseFloat(numStr);
+    const before=raw.slice(0,m.index), after=raw.slice(m.index+numStr.length);
+    countUp(el, target, v=> before + v.toFixed(decimals) + after);
+  });
+
+  const rb=document.getElementById("researchBtn");
+  if (rb) rb.addEventListener("click", ()=>openMemo(d.symbol||ACTIVE));
+  const eb=document.getElementById("earningsBtn");
+  if (eb) eb.addEventListener("click", ()=>openEarnings(d.symbol||ACTIVE));
+  hydrateVerdict(d.symbol||ACTIVE);
+}
+
+/* fill the focus verdict pill asynchronously (non-blocking) */
+async function hydrateVerdict(sym){
+  const pill=document.getElementById("verdictPill");
+  if(!pill) return;
+  const memo=await getMemo(sym);
+  if(ACTIVE!==sym) return;              // user switched away while fetching
+  const lab=memo.verdict.label;
+  pill.classList.remove("vp-actionable","vp-watch","vp-avoid");
+  const cls=lab==="Actionable"?"vp-actionable":lab==="Watch"?"vp-watch":lab==="Avoid"?"vp-avoid":"";
+  if(cls) pill.classList.add(cls);
+  const up=(memo.valuation&&memo.valuation.sufficient)?` · base ${PCTF(memo.valuation.cases.base.upside)}`:"";
+  pill.innerHTML=`${lab}<span class="vp-up">${up}</span>`;
+  pill.title=`${lab} — ${memo.verdict.sizing}`;
+}
+
+/* ── selection ───────────────────────────────────────────── */
+async function select(sym) {
+  ACTIVE = sym;
+  renderWatchlist();                    // immediate active marker
+  const { rec, sample } = await resolve(sym);
+  if (ACTIVE !== sym) return;           // a newer selection won the race
+  renderFocus(rec, sample);
+}
+
+/* keyboard: up/down through the watchlist */
+document.addEventListener("keydown", e=>{
+  if (e.target.tagName==="INPUT") return;
+  if (document.getElementById("scrim").classList.contains("open")) return;
+  if (!document.getElementById("evaluateView") || document.getElementById("evaluateView").hidden) return;
+  if (e.key!=="ArrowDown" && e.key!=="ArrowUp") return;
+  const i=WATCH.indexOf(ACTIVE);
+  const j=e.key==="ArrowDown" ? Math.min(WATCH.length-1,i+1) : Math.max(0,i-1);
+  if (j!==i){ e.preventDefault(); select(WATCH[j]); }
+});
+
+/* add-ticker */
+function wireAdd() {
+  const box=document.getElementById("addBox");
+  const input=document.getElementById("addInput");
+  const open=()=>{ box.classList.add("open"); input.focus(); };
+  box.addEventListener("click", open);
+  document.getElementById("addRow").addEventListener("click", open);
+  input.addEventListener("keydown", e=>{
+    if (e.key==="Enter") {
+      const sym=input.value.trim().toUpperCase();
+      if (sym) {
+        if (!WATCH.includes(sym)) WATCH.push(sym);
+        input.value=""; box.classList.remove("open"); select(sym);
+        if (!SAMPLE[sym]) showBanner(`No source covers <b>${sym}</b> yet in this build. It's on the watchlist; connect a tool that returns it to populate the panel.`);
+      }
+    } else if (e.key==="Escape") { input.value=""; box.classList.remove("open"); input.blur(); }
+  });
+  input.addEventListener("blur", ()=>{ if(!input.value) box.classList.remove("open"); });
+}
+
+function showBanner(html){ const b=document.getElementById("banner"); b.innerHTML=html; b.hidden=false; }
+
+/* ── signals view (daily material-events tracker) ────────── */
+let SIGNALS = null;
+const KIND_LABEL = {"insider-sell":"INSIDER · SELL","insider-buy":"INSIDER · BUY",filing:"FILING",regulatory:"REGULATORY","price-move":"PRICE",earnings:"EARNINGS",news:"NEWS"};
+function sigStamp(s, sample){ return sample ? `sample · ${s.source}` : `via ${s.source} · ${s.date||""}`; }
+function sigRow(s, sample, peer){
+  const kind = (s.kind==="filing" && /8-K/.test(s.headline)) ? "8-K" : (KIND_LABEL[s.kind]||s.kind.toUpperCase());
+  return `<div class="sig-row ${peer?'sig-peer':''}">
+    <span class="sev sev-${s.severity}">${s.severity}</span>
+    <div class="sig-mid">
+      <div class="sig-kind">${kind}${peer?`<span class="peer-of">peer of ${s.peerOf}</span>`:""}</div>
+      <div class="sig-head">${s.headline}</div>
+      ${s.detail?`<div class="sig-detail">${s.detail}</div>`:""}
+    </div>
+    <span class="sig-stamp">${sigStamp(s,sample)}</span>
+  </div>`;
+}
+function renderSignals(digest, sample){
+  const el=document.getElementById("signalsView");
+  const c=digest.counts||{high:0,medium:0,low:0};
+  const cards = digest.holdings.map(h=>{
+    const has=h.own.length||h.competitors.length;
+    const rows = has
+      ? h.own.map(s=>sigRow(s,sample,false)).join("") + h.competitors.map(s=>sigRow(s,sample,true)).join("")
+      : `<div class="hcard-empty">No new material events in the window.</div>`;
+    return `<div class="hcard ${has?'':'hcard-quiet'}">
+      <div class="hcard-head"><span class="hcard-tkr">${h.ticker}</span><span class="hcard-label">${h.label||""}</span></div>
+      ${rows}
+    </div>`;
+  }).join("");
+  el.innerHTML = `
+    <div class="sv-head">
+      <span class="sv-title">Daily watch</span>
+      <span class="sv-sub">${digest.lookbackDays}d lookback · ${digest.holdings.length} holdings${sample?" · sample data":""}</span>
+      <span class="sv-tally"><span>${c.high} high</span><span>${c.medium} medium</span><span>${c.low} low</span></span>
+    </div>
+    ${cards}
+    <p class="dnote">Insider trades &amp; filings via Financial Datasets; news via ROIC AI. The competitor and regulatory lanes are computed from the declared peers and watch terms in <code>config/portfolio.json</code>.</p>
+  `;
+  const pip=document.getElementById("sigPip");
+  const urgent=c.high+c.medium;
+  if (urgent>0){ pip.hidden=false; pip.textContent=urgent; } else pip.hidden=true;
+}
+async function loadSignals(){
+  if (MODE==="live"){
+    try{
+      const r=await fetch(U("/api/monitor"),{cache:"no-store"});
+      const j=await r.json();
+      if (j && !j.sample && Array.isArray(j.holdings)){ SIGNALS={digest:j,sample:false}; renderSignals(j,false); return; }
+    }catch{}
+  }
+  const d=buildSampleDigest(); SIGNALS={digest:d,sample:true}; renderSignals(d,true);
+}
+
+/* ── view toggle ─────────────────────────────────────────── */
+let SCREENER_LOADED = false, RESEARCH_LOADED = false;
+function setView(view){
+  const views = { evaluate:"evaluateView", signals:"signalsView", screener:"screenerView", research:"researchView" };
+  const tabs = { evaluate:"tabEvaluate", signals:"tabSignals", screener:"tabScreener", research:"tabResearch" };
+  for (const [k,id] of Object.entries(views)) document.getElementById(id).hidden = (k!==view);
+  for (const [k,id] of Object.entries(tabs)) document.getElementById(id).setAttribute("aria-pressed", String(k===view));
+  if (view==="screener" && !SCREENER_LOADED){ SCREENER_LOADED=true; loadScreener("composite"); }
+  if (view==="research" && !RESEARCH_LOADED){ RESEARCH_LOADED=true; loadResearch(); }
+}
+
+/* ── diligence memo (modal) ──────────────────────────────── */
+function closeMemo(){ document.getElementById("scrim").classList.remove("open"); }
+function vClass(l){ return l==="Actionable"?"v-actionable":l==="Watch"?"v-watch":l==="Avoid"?"v-avoid":l==="Pass"?"v-pass":"v-insufficient"; }
+function mkClass(s){ return s==="pass"?"mk-pass":s==="fail"?"mk-fail":s==="triggered"?"mk-kill":s==="clear"?"mk-clear":"mk-unknown"; }
+function mkGlyph(s){ return s==="pass"?"✓":s==="fail"?"✕":s==="triggered"?"⛔":s==="clear"?"✓":"◻"; }
+
+async function openMemo(sym){
+  const memo=await getMemo(sym);
+  renderMemo(memo);
+  document.getElementById("scrim").classList.add("open");
+  document.querySelector(".dossier-close")?.focus();
+}
+
+function renderMemo(m){
+  const sample=m.sample, v=m.valuation, V=m.verdict;
+  const chkRows=m.checklist.map(c=>`<div class="chk-row"><span class="mk ${mkClass(c.status)}">${mkGlyph(c.status)}</span><span class="chk-label">${c.label}</span><span class="chk-val">${c.actual} · need ${c.target}</span></div>`).join("");
+  const killRows=m.kill.map(k=>`<div class="chk-row"><span class="mk ${mkClass(k.status)}">${mkGlyph(k.status)}</span><span class="chk-label">${k.label}</span><span class="chk-val">${k.actual}</span></div>`).join("");
+  const scn = v.sufficient
+    ? `<table class="scn"><thead><tr><th>Case</th><th>Growth</th><th>Target mult</th><th>Fair value</th><th>Upside</th></tr></thead><tbody>${["base","bull","bear"].map(k=>{const c=v.cases[k];return `<tr><td>${k[0].toUpperCase()+k.slice(1)}</td><td class="num">${PCTV(c.growth)}</td><td class="num">${c.targetMultiple.toFixed(1)}×</td><td class="num">$${c.fairPrice.toFixed(2)}</td><td class="num delta ${c.upside>=0?"up":"down"}">${PCTF(c.upside)}</td></tr>`;}).join("")}</tbody></table><div class="dnote">Method ${v.method} · current ${v.current.multiple!=null?v.current.multiple.toFixed(1)+"×":"—"} · reward/risk ${V.rewardRisk!=null?V.rewardRisk.toFixed(1)+"×":"—"}</div>`
+    : `<div class="hcard-empty">${v.note||"Insufficient inputs to model."}</div>`;
+  const risk=m.riskMatrix.map(r=>`<div class="risk-row"><span class="risk-factor">${r.factor}</span><span class="risk-chip rc-${r.level}">${r.level}</span><span style="color:var(--muted)">${r.note}</span></div>`).join("");
+  const vp=m.variantPerception.length?`<ul class="bullets">${m.variantPerception.map(x=>`<li>${x}</li>`).join("")}</ul>`:`<div class="hcard-empty">Insufficient data to form a view.</div>`;
+  const cats=`<ul class="bullets">${m.catalysts.map(x=>`<li>${x}</li>`).join("")}</ul>`;
+  const ws=m.workstreams.map(w=>`<div class="dsec"><h4>${w.title}</h4><ul class="bullets">${w.lines.map(x=>`<li>${x}</li>`).join("")}</ul></div>`).join("");
+  const prov=(m.provenance&&m.provenance.length)?m.provenance.map(p=>`<div class="drow"><span class="dmono">${p.op}</span><span class="dmono">${p.source}</span></div>`).join(""):`<div class="hcard-empty">No sources returned data.</div>`;
+  const stress=`Here is a diligence memo for ${m.ticker} produced by my mandate (verdict: ${V.label}). Argue the strongest bear case against this verdict using only the figures shown, and name the specific evidence that would change it. Do not introduce numbers that aren't in the memo.`;
+
+  document.getElementById("dossier").innerHTML = `
+    <div class="dossier-head">
+      <span class="dossier-title">Diligence memo — ${m.name} <span style="color:var(--muted);font-weight:400">(${m.ticker})</span></span>
+      <button class="dossier-close" aria-label="Close" onclick="closeMemo()">×</button>
+    </div>
+    <div style="font-size:13px;color:var(--muted)">${m.sector||"—"}${sample?' · <span style="color:var(--amber)">sample data — figures illustrative</span>':''}</div>
+
+    <div class="dsec">
+      <div class="verdict">
+        <span class="verdict-tag ${vClass(V.label)}">${V.label}</span>
+        <span class="verdict-meta">${V.checklistPassed}/${V.checklistTotal} checklist${V.checklistUnknown?` · ${V.checklistUnknown} unknown`:""} · reward/risk ${V.rewardRisk!=null?V.rewardRisk.toFixed(1)+"×":"—"}</span>
+        <span class="verdict-meta">${V.rationale.join(" ")}</span>
+        <span class="verdict-size"><b>Sizing (per mandate):</b> ${V.sizing}</span>
+      </div>
+    </div>
+
+    <div class="dsec"><h4>Variant perception</h4>${vp}</div>
+    <div class="dsec"><h4>Valuation — base / bull / bear</h4>${scn}</div>
+    <div class="dsec"><h4>Diligence checklist</h4>${chkRows}</div>
+    <div class="dsec"><h4>Kill criteria</h4>${killRows}</div>
+    <div class="dsec"><h4>Risk matrix</h4>${risk}</div>
+    <div class="dsec"><h4>Catalysts</h4>${cats}</div>
+    ${ws}
+    <div class="dsec"><h4>Data provenance</h4>${prov}</div>
+    <div class="dsec"><h4>Stress-test prompt — for your local model</h4>
+      <div class="prompt-box" id="promptBox">${stress}</div>
+      <button class="copybtn" id="copyPrompt">Copy prompt</button>
+      ${MODE==="live"?`<button class="rp-btn ghost" id="synthMemoBtn" style="margin-left:8px" onclick="runSynth('${m.ticker}','diligence','synthMemoBtn','synthMemoOut')">Synthesize with local model</button><div id="synthMemoOut"></div>`:""}
+      <p class="dnote">Executes the mandate in <span class="dmono">config/mandate.json</span> / CLAUDE.md. Decision-support, not investment advice — every figure above is source-linked.</p>
+    </div>
+  `;
+  const cp=document.getElementById("copyPrompt");
+  cp.addEventListener("click", async()=>{
+    try{ await navigator.clipboard.writeText(stress); cp.textContent="Copied ✓"; setTimeout(()=>cp.textContent="Copy prompt",1500); }
+    catch{ const r=document.createRange(); r.selectNodeContents(document.getElementById("promptBox")); const sel=getSelection(); sel.removeAllRanges(); sel.addRange(r); cp.textContent="Selected — ⌘/Ctrl+C"; }
+  });
+}
+
+/* ── earnings review (modal) ─────────────────────────────── */
+const EREV = {};
+async function getEarnings(sym){
+  if (EREV[sym]) return EREV[sym];
+  let review=null;
+  if (MODE==="live"){
+    try{
+      const r=await fetch(U(`/api/earnings-review?symbol=${encodeURIComponent(sym)}`),{cache:"no-store"});
+      const j=await r.json();
+      if (j && !j.error && j.provenance && j.provenance.length) review=j;   // accept only if a source returned data
+    }catch{}
+  }
+  if (!review) review=buildSampleEarningsReview(sym);
+  EREV[sym]=review;
+  return review;
+}
+
+function buildSampleEarningsReview(sym){
+  const d = SAMPLE[sym] || {};
+  const f = d.fund || {years:[],Revenue:[]};
+  const rev=f.Revenue||[], opi=f["Op income"]||[], ni=f["Net income"]||[];
+  const last=a=>a&&a.length?a[a.length-1]:null, prev=a=>a&&a.length>1?a[a.length-2]:null;
+  const yoy=a=>{const L=last(a),P=prev(a);return (L!=null&&P)?(L-P)/Math.abs(P):null;};
+  const B=n=>n==null?null:n*1e9;                 // sample fundamentals are in $B
+  const mkLine=(label,arr)=>({label, latest:B(last(arr)), qoq: yoy(arr)!=null?yoy(arr)/4:null, yoy: yoy(arr)});
+  const eps=d.earn?d.earn.eps:null, revLastB=B(last(rev));
+  const deltas=[ mkLine("Revenue",rev), mkLine("Operating income",opi), mkLine("Net income",ni),
+                 {label:"EPS", latest: eps, qoq: 0.06, yoy: 0.20} ];
+  const m=d.metrics||{};
+  const keyMetrics=[
+    {label:"Gross margin", value:"—"},
+    {label:"Operating margin", value:m["Op margin"]||"—"},
+    {label:"Net margin", value:m["Net margin"]||"—"},
+    {label:"ROIC", value:m["ROIC"]||"—"},
+    {label:"Free cash flow (TTM)", value:m["FCF (ttm)"]||"—"},
+    {label:"P/E", value:m["P/E"]?m["P/E"]+"×":"—"},
+  ];
+  const forward=[
+    {label:"Current quarter", epsEstimate: eps!=null?+(eps*1.05).toFixed(2):null, revenueEstimate: revLastB!=null?revLastB/4*1.05:null},
+    {label:"Next quarter",    epsEstimate: eps!=null?+(eps*1.10).toFixed(2):null, revenueEstimate: revLastB!=null?revLastB/4*1.10:null},
+    {label:"Current year",    epsEstimate: eps!=null?+(eps*4*1.08).toFixed(2):null, revenueEstimate: revLastB!=null?revLastB*1.08:null},
+    {label:"Next year",       epsEstimate: eps!=null?+(eps*4*1.20).toFixed(2):null, revenueEstimate: revLastB!=null?revLastB*1.20:null},
+  ];
+  const fil=(SAMPLE_FILINGS[sym]||[]).find(x=>/8-?K/i.test(x.form));
+  const reported = d.earn ? {period:d.earn.period, epsActual:d.earn.eps, epsEstimate:d.earn.est, epsSurprisePct:d.earn.surprise, revenueLatest:revLastB} : null;
+  const fwdText = forward.map(r=>`${r.label}: EPS est ${r.epsEstimate??"—"}`).join("; ");
+  const keyMessagesPrompt = `Read ${sym}'s latest earnings press release and the call transcript if you have one. Extract, citing the specific figure for every claim: (1) the 3–5 key messages management emphasised; (2) any forward GUIDANCE issued (revenue / EPS / margin ranges) and how it compares to the prior quarter's guidance and to current consensus (${fwdText}); (3) the operational metrics that moved the print; (4) tone and the sharpest risks raised in Q&A. If a figure is not stated in the source, say so — do not estimate.`;
+  const transcriptNote = "Full verbatim transcripts (prepared remarks + Q&A) aren't available from a free public API. This review uses structured actuals/estimates + the earnings 8-K (Item 2.02) press release, which carries the headline results and usually the forward guidance. For Q&A-level analysis, paste the transcript or wire a transcript provider.";
+  return {ticker:sym, name:d.name||sym, sector:d.sector||"—", sample:true, generatedAt:new Date().toISOString(),
+          reported, deltas, forward, keyMetrics, nextEarningsDate:(d.earn&&d.earn.next)||null,
+          earningsFiling: fil?{form:fil.form, date:fil.date, url:"", items:"2.02"}:null,
+          keyMessagesPrompt, transcriptNote, provenance:[]};
+}
+
+async function openEarnings(sym){
+  const review=await getEarnings(sym);
+  renderEarnings(review);
+  document.getElementById("scrim").classList.add("open");
+  document.querySelector(".dossier-close")?.focus();
+}
+
+function renderEarnings(r){
+  const sample=r.sample;
+  const sPct = v => v==null?"—":(v>=0?"+":"−")+Math.abs(v).toFixed(1)+"%";
+  const rep = r.reported ? `
+    <div class="dsec"><h4>Reported — ${r.reported.period}</h4>
+      <div class="drow"><span>EPS actual</span><span class="dmono">${r.reported.epsActual??"—"} <span style="color:var(--muted)">vs est ${r.reported.epsEstimate??"—"}</span></span></div>
+      <div class="drow"><span>EPS surprise</span><span class="dmono delta ${(r.reported.epsSurprisePct??0)>=0?"up":"down"}">${sPct(r.reported.epsSurprisePct)}</span></div>
+      <div class="drow"><span>Latest revenue</span><span class="dmono">${MON(r.reported.revenueLatest)}</span></div>
+    </div>` : "";
+  const dRows = r.deltas&&r.deltas.length ? `<table class="scn"><thead><tr><th>Line</th><th>Latest</th><th>QoQ</th><th>YoY</th></tr></thead><tbody>${r.deltas.map(d=>`<tr><td>${d.label}</td><td class="num">${d.label==="EPS"?(d.latest==null?"—":(+d.latest).toFixed(2)):MON(d.latest)}</td><td class="num delta ${(d.qoq??0)>=0?"up":"down"}">${PCTF(d.qoq)}</td><td class="num delta ${(d.yoy??0)>=0?"up":"down"}">${PCTF(d.yoy)}</td></tr>`).join("")}</tbody></table>`:"";
+  const fRows = r.forward&&r.forward.length ? `<table class="scn"><thead><tr><th>Period</th><th>EPS est</th><th>Revenue est</th></tr></thead><tbody>${r.forward.map(f=>`<tr><td>${f.label}</td><td class="num">${f.epsEstimate??"—"}</td><td class="num">${MON(f.revenueEstimate)}</td></tr>`).join("")}</tbody></table><div class="dnote">Analyst consensus — a forecast, not company guidance.</div>`:"";
+  const km = `<ul class="bullets">${r.keyMetrics.map(m=>`<li>${m.label}: <span class="dmono">${m.value}</span></li>`).join("")}</ul>`;
+  const fil = r.earningsFiling ? `<div class="drow"><span class="dmono">${r.earningsFiling.form}${r.earningsFiling.items?` · items ${r.earningsFiling.items}`:""}</span><span class="dmono">${r.earningsFiling.url?`<a href="${r.earningsFiling.url}" target="_blank" rel="noopener" style="color:var(--accent)">${r.earningsFiling.date} ↗</a>`:(r.earningsFiling.date||"—")}</span></div>` : `<div class="hcard-empty">No recent 8-K located.</div>`;
+  const prov = (r.provenance&&r.provenance.length)?r.provenance.map(p=>`<div class="drow"><span class="dmono">${p.op}</span><span class="dmono">${p.source}</span></div>`).join(""):`<div class="hcard-empty">No sources returned data — illustrative sample shown.</div>`;
+  document.getElementById("dossier").innerHTML = `
+    <div class="dossier-head">
+      <span class="dossier-title">Earnings review — ${r.name} <span style="color:var(--muted);font-weight:400">(${r.ticker})</span></span>
+      <button class="dossier-close" aria-label="Close" onclick="closeMemo()">×</button>
+    </div>
+    <div style="font-size:13px;color:var(--muted)">${r.sector||"—"}${r.nextEarningsDate?` · next earnings ${r.nextEarningsDate}`:""}${sample?' · <span style="color:var(--amber)">sample data — figures illustrative</span>':''}</div>
+    ${rep}
+    ${dRows?`<div class="dsec"><h4>What changed (QoQ / YoY)</h4>${dRows}</div>`:""}
+    ${fRows?`<div class="dsec"><h4>Forward consensus</h4>${fRows}</div>`:""}
+    <div class="dsec"><h4>Key metrics</h4>${km}</div>
+    <div class="dsec"><h4>Earnings filing — press release &amp; guidance</h4>${fil}</div>
+    <div class="dsec"><h4>Key messages &amp; guidance — prompt for your local model</h4>
+      <div class="prompt-box" id="ePromptBox">${r.keyMessagesPrompt}</div>
+      <button class="copybtn" id="eCopyPrompt">Copy prompt</button>
+      ${MODE==="live"?`<button class="rp-btn ghost" id="synthErnBtn" style="margin-left:8px" onclick="runSynth('${r.ticker}','earnings','synthErnBtn','synthErnOut')">Synthesize with local model</button><div id="synthErnOut"></div>`:""}
+    </div>
+    <div class="dsec"><h4>Data provenance</h4>${prov}</div>
+    <p class="dnote">${r.transcriptNote}</p>
+  `;
+  const cp=document.getElementById("eCopyPrompt");
+  cp.addEventListener("click", async()=>{
+    try{ await navigator.clipboard.writeText(r.keyMessagesPrompt); cp.textContent="Copied ✓"; setTimeout(()=>cp.textContent="Copy prompt",1500); }
+    catch{ const rng=document.createRange(); rng.selectNodeContents(document.getElementById("ePromptBox")); const sel=getSelection(); sel.removeAllRanges(); sel.addRange(rng); cp.textContent="Selected — ⌘/Ctrl+C"; }
+  });
+}
+
+/* ── screener view ───────────────────────────────────────── */
+const STRATS = ["composite","quality","value","growth","garp","fcf_yield","compounder","mandate_fit"];
+let SCREENER_STRAT = "composite";
+async function loadScreener(strategy){
+  SCREENER_STRAT = strategy || SCREENER_STRAT;
+  const el = document.getElementById("screenerView");
+  el.innerHTML = `<div class="sv-head"><span class="sv-title">Screener</span><span class="sv-sub">scoring the universe…</span></div>`;
+  let result = null;
+  if (MODE==="live"){
+    try { const r = await fetch(U(`/api/ideas?strategy=${encodeURIComponent(SCREENER_STRAT)}`),{cache:"no-store"}); const j = await r.json(); if (j && Array.isArray(j.rows)) result = j; } catch {}
+  }
+  renderScreener(result);
+}
+function renderScreener(result){
+  const el = document.getElementById("screenerView");
+  const strat = (s)=>`<button aria-pressed="${s===SCREENER_STRAT}" onclick="loadScreener('${s}')">${s.replace("_"," ")}</button>`;
+  const head = `<div class="sv-head"><span class="sv-title">Screener</span><span class="sv-sub">${result&&!result.sample?`${result.withData}/${result.ranked} names with data · percentile scores (0–100)`:"idea generation across your universe"}</span></div>
+    <div class="sx-strats">${STRATS.map(strat).join("")}</div>`;
+  if (!result || result.sample){
+    el.innerHTML = head + `<div class="hcard-empty">${MODE==="live"?"No source returned data for the universe. With internet the key-free EDGAR/Yahoo sources populate this; or set API keys in .env.":"Start the local server (npm run dashboard) to run the screener live over your universe in <code>config/universe.json</code>."}</div>`;
+    return;
+  }
+  const pct=(n)=>n==null?"—":(n>=0?"+":"−")+Math.abs(n*100).toFixed(0)+"%";
+  const xf=(n)=>n==null?"—":n.toFixed(1)+"×";
+  const sc=(n)=>n==null?"—":n;
+  const rows = result.rows.filter(r=>r.hasData).map((r,i)=>{
+    const main = SCREENER_STRAT==="composite" ? r.composite : r.scores[SCREENER_STRAT];
+    return `<tr onclick="openMemo('${r.ticker}')">
+      <td>${i+1}</td>
+      <td class="sx-tkr">${r.owned?"★ ":""}${r.ticker}${r.killTriggered?' <span class="sx-kill">⛔</span>':""}</td>
+      <td class="score">${sc(main)}</td>
+      <td>${sc(r.scores.quality)}</td><td>${sc(r.scores.value)}</td><td>${sc(r.scores.growth)}</td>
+      <td>${pct(r.roic)}</td><td>${pct(r.opMargin)}</td><td>${pct(r.fcfYield)}</td><td>${pct(r.revenueCagr3y)}</td>
+      <td>${xf(r.pe)}</td><td>${pct(r.upsideBase)}</td><td>${r.mandatePass}/${r.mandateTotal}</td>
+    </tr>`;
+  }).join("");
+  el.innerHTML = head + `<div class="tbl-wrap"><table class="sx">
+    <thead><tr><th>#</th><th>Ticker</th><th>Score</th><th>Q</th><th>V</th><th>G</th><th>ROIC</th><th>Op mgn</th><th>FCF yld</th><th>Rev CAGR</th><th>P/E</th><th>Base up</th><th>Mandate</th></tr></thead>
+    <tbody>${rows||`<tr><td colspan="13">No names with data.</td></tr>`}</tbody></table></div>
+    <p class="dnote">★ owned · ⛔ a kill criterion fired · scores are percentile ranks within the universe. Tap a row for the diligence memo. Sort lens above. Decision-support, not advice — every figure is source-linked.</p>`;
+}
+
+/* ── research view ───────────────────────────────────────── */
+let CURRENT_PROJECT = null;
+async function loadResearch(){
+  const el = document.getElementById("researchView");
+  if (MODE!=="live"){
+    el.innerHTML = `<div class="sv-head"><span class="sv-title">Research</span></div><div class="hcard-empty">Research projects are stored on your machine. Start the local server (<code>npm run dashboard</code>) to create and open deep-dive projects.</div>`;
+    return;
+  }
+  let list = [];
+  try { const r = await fetch(U("/api/research-projects"),{cache:"no-store"}); list = await r.json(); if(!Array.isArray(list)) list=[]; } catch {}
+  renderResearchList(list);
+}
+function renderResearchList(list){
+  const el = document.getElementById("researchView");
+  const cards = list.length ? list.map(m=>`<button class="rp-card" onclick="openProject('${m.id}')">
+      <h4>${m.title} <span style="color:var(--muted);font-weight:400">(${m.ticker})</span></h4>
+      <div class="rp-meta">${m.status} · updated ${String(m.updatedAt).slice(0,10)} · ${m.openQuestions} open question(s) · ${m.notes} note(s)</div>
+    </button>`).join("") : `<div class="hcard-empty">No research projects yet. Create one below to start a deep dive.</div>`;
+  el.innerHTML = `<div class="sv-head"><span class="sv-title">Research</span><span class="sv-sub">${list.length} project(s)</span></div>
+    <div class="rp-new">
+      <input id="rpTicker" placeholder="ticker (e.g. NVDA)" autocomplete="off" spellcheck="false" style="text-transform:uppercase" />
+      <input id="rpTitle" placeholder="title (optional)" autocomplete="off" />
+      <button class="rp-btn" onclick="createProject()">+ New project</button>
+    </div>
+    <div class="rp-grid">${cards}</div>`;
+}
+async function createProject(){
+  const ticker = (document.getElementById("rpTicker").value||"").trim().toUpperCase();
+  if (!ticker) return;
+  const title = (document.getElementById("rpTitle").value||"").trim();
+  try { const r = await POST("/api/research-project?action=create", {ticker, title}); const p = await r.json(); if (p && p.id) openProject(p.id); }
+  catch { alert("Could not create project (is the server running?)"); }
+}
+async function openProject(id){
+  try { const r = await fetch(U(`/api/research-project?id=${encodeURIComponent(id)}`),{cache:"no-store"}); const p = await r.json(); if (p && p.id){ CURRENT_PROJECT=p; renderProject(p); } }
+  catch { alert("Could not open project."); }
+}
+async function rpAction(action, body){
+  body = body || {};
+  body.id = CURRENT_PROJECT.id;
+  try { const r = await POST(`/api/research-project?action=${action}`, body); const p = await r.json(); if (p && p.id){ CURRENT_PROJECT=p; renderProject(p); } }
+  catch { alert("Action failed (server?)."); }
+}
+function renderProject(p){
+  const el = document.getElementById("researchView");
+  const q = p.questions.map(x=>`<div class="rp-q"><span class="${x.status==='open'?'q-open':'q-done'}">${x.status==='open'?'○':'●'}</span><span>${x.text}${x.answer?` — <span style="color:var(--muted)">${x.answer}</span>`:""}</span></div>`).join("") || `<div class="hcard-empty">No questions yet.</div>`;
+  const notes = p.notes.map(n=>`<div class="drow"><span class="dmono" style="white-space:normal">[${n.tag}] ${n.text}${n.source?` <span style="color:var(--muted)">(src: ${n.source})</span>`:""}</span><span class="dmono">${String(n.at).slice(0,10)}</span></div>`).join("") || `<div class="hcard-empty">No notes yet.</div>`;
+  const snaps = p.snapshots.map(s=>`<div class="drow"><span class="dmono">${s.kind}${s.verdict?` · ${s.verdict}`:""}</span><span class="dmono">${String(s.at).slice(0,10)}</span></div>`).join("") || `<div class="hcard-empty">No snapshots — capture the current diligence verdict or earnings below.</div>`;
+  const fals = p.falsifiers.length ? `<ul class="bullets">${p.falsifiers.map(f=>`<li>${f}</li>`).join("")}</ul>` : `<div class="hcard-empty">No falsifiers set.</div>`;
+  el.innerHTML = `
+    <div class="sv-head">
+      <span class="sv-title">${p.title} <span style="color:var(--muted);font-weight:400">(${p.ticker})</span></span>
+      <span class="sv-sub">${p.status} · updated ${String(p.updatedAt).slice(0,10)}</span>
+    </div>
+    <button class="rp-btn ghost" onclick="loadResearch()" style="margin-bottom:14px">← all projects</button>
+
+    <div class="dsec"><h4>Thesis</h4>
+      <div class="rp-form">
+        <textarea id="thSummary" placeholder="One-line thesis…">${p.thesis.summary||""}</textarea>
+        <textarea id="thBull" placeholder="Bull case…">${p.thesis.bull||""}</textarea>
+        <textarea id="thBear" placeholder="Bear case…">${p.thesis.bear||""}</textarea>
+        <button class="rp-btn" onclick="rpAction('thesis',{summary:val('thSummary'),bull:val('thBull'),bear:val('thBear')})">Save thesis</button>
+      </div>
+    </div>
+
+    <div class="dsec"><h4>Falsifiers — what would kill this thesis</h4>${fals}
+      <div class="rp-form"><input id="falNew" placeholder="add a falsifier…" /><button class="rp-btn ghost" onclick="addFalsifier()">+ Add falsifier</button></div>
+    </div>
+
+    <div class="dsec"><h4>Open questions</h4>${q}
+      <div class="rp-form"><input id="qNew" placeholder="add a question…" /><button class="rp-btn ghost" onclick="rpAction('question',{text:val('qNew')})">+ Add question</button></div>
+    </div>
+
+    <div class="dsec"><h4>Evidence &amp; notes</h4>${notes}
+      <div class="rp-form">
+        <textarea id="noteNew" placeholder="add a note / evidence…"></textarea>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <select id="noteTag"><option value="note">note</option><option value="evidence">evidence</option><option value="thesis-support">thesis-support</option><option value="risk">risk</option></select>
+          <input id="noteSrc" placeholder="source (optional)" />
+          <button class="rp-btn ghost" onclick="rpAction('note',{text:val('noteNew'),source:val('noteSrc'),tag:val('noteTag')})">+ Add note</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="dsec"><h4>Snapshots</h4>${snaps}
+      <div class="rp-form" style="flex-direction:row;flex-wrap:wrap">
+        <button class="rp-btn ghost" onclick="snapshotDiligence('${p.ticker}')">Snapshot diligence verdict</button>
+        <button class="rp-btn ghost" onclick="snapshotEarnings('${p.ticker}')">Snapshot latest earnings</button>
+      </div>
+    </div>
+    <p class="dnote">Stored locally on your machine (atomic writes). Nothing is hard-deleted — archive instead. Decision-support, not advice.</p>`;
+}
+function val(id){ const e=document.getElementById(id); return e?e.value:""; }
+function addFalsifier(){ const v=val("falNew").trim(); if(!v) return; const list=[...(CURRENT_PROJECT.falsifiers||[]), v]; rpAction("falsifiers",{falsifiers:list}); }
+async function snapshotDiligence(t){ const m=await getMemo(t); await rpAction("snapshot",{kind:"diligence",headline:`${m.verdict.label} · ${m.verdict.checklistPassed}/${m.verdict.checklistTotal} checklist · R/R ${m.verdict.rewardRisk!=null?m.verdict.rewardRisk.toFixed(1)+"×":"—"}`,verdict:m.verdict.label}); }
+async function snapshotEarnings(t){ const r=await getEarnings(t); const rep=r.reported?`EPS ${r.reported.epsActual??"—"} vs est ${r.reported.epsEstimate??"—"}`:"latest earnings"; await rpAction("snapshot",{kind:"earnings",headline:`${r.reported?r.reported.period+" · ":""}${rep}`}); }
+
+/* ── grounded local-model synthesis (used by memo + earnings modals) ── */
+async function runSynth(symbol, kind, btnId, outId){
+  const btn=document.getElementById(btnId), out=document.getElementById(outId);
+  if (!btn||!out) return;
+  btn.disabled=true; const label=btn.textContent; btn.textContent="Thinking on your local model…";
+  try{
+    const r=await POST("/api/synthesize", {symbol, kind});
+    const j=await r.json();
+    if (j.offline){ out.innerHTML=`<div class="synth-warn">Local model offline (${j.model}). Start your model server and set LLM_BASE_URL / LLM_MODEL.</div>`; }
+    else {
+      out.innerHTML=`<div class="synth-out">${(j.text||"").replace(/</g,"&lt;")}</div>`+
+        (j.unverified&&j.unverified.length?`<div class="synth-warn">⚠️ Numbers not traceable to the data (treat with suspicion): ${j.unverified.join(", ")}</div>`:"")+
+        `<p class="dnote">Generated by your local model (${j.model}), grounded in the source-linked figures above.</p>`;
+    }
+  }catch{ out.innerHTML=`<div class="synth-warn">Synthesis failed — is the local server running?</div>`; }
+  btn.disabled=false; btn.textContent=label;
+}
+
+/* ── boot: try the live API, else sample ─────────────────── */
+async function boot() {
+  document.getElementById("dateEl").textContent =
+    new Date().toLocaleDateString("en-US",{month:"short",day:"numeric"});
+  wireAdd();
+
+  try {
+    const r = await fetch(U("/api/health"), {cache:"no-store"});
+    if (r.ok) {
+      HEALTH = await r.json();
+      const anyLive = HEALTH.some(h=>h.status==="ready");
+      MODE = anyLive ? "live" : "sample";
+      try {
+        const w = await fetch(U("/api/watchlist"),{cache:"no-store"});
+        if (w.ok){ const list=await w.json(); if(Array.isArray(list)&&list.length){ WATCH=list; ACTIVE=list[0]; } }
+      } catch {}
+      if (!anyLive) showBanner(`Framework reachable, but no keys are set. Add <b>FINANCIAL_DATASETS_API_KEY</b> / <b>ROIC_API_KEY</b> to <code>.env</code>, then restart. Showing sample data.`);
+    } else throw new Error("no api");
+  } catch {
+    MODE = "sample";
+    showBanner(`Showing sample data. Run <code>npm run dashboard</code> from the project and add your keys to <code>.env</code> to go live.`);
+  }
+
+  renderConnectors();
+  if (MODE==="live") { try { await Promise.all(WATCH.map(resolve)); } catch {} }
+  await select(ACTIVE);                 // renders watchlist + focus
+
+  document.getElementById("tabEvaluate").addEventListener("click", ()=>setView("evaluate"));
+  document.getElementById("tabSignals").addEventListener("click", ()=>setView("signals"));
+  document.getElementById("tabScreener").addEventListener("click", ()=>setView("screener"));
+  document.getElementById("tabResearch").addEventListener("click", ()=>setView("research"));
+  document.getElementById("scrim").addEventListener("click", (e)=>{ if(e.target.id==="scrim") closeMemo(); });
+  document.addEventListener("keydown", (e)=>{ if(e.key==="Escape") closeMemo(); });
+  await loadSignals();
+}
+boot();
+</script>
+</body>
+</html>
